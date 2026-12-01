@@ -9,6 +9,7 @@ import { billsNeedPush, fetchLiveBills, mergeBills, saveLiveBills } from "../uti
 import { chooseSync, fetchLiveMenu, saveLiveMenu } from "../utils/menuSync";
 import { fetchLiveRetailers, saveLiveRetailers } from "../utils/retailerSync";
 import { fetchLiveVendors, saveLiveVendors } from "../utils/vendorSync";
+import { cleanPhone } from "../utils/format";
 import { KEYS, load, save } from "../utils/storage";
 
 const AppContext = createContext(null);
@@ -543,10 +544,23 @@ export function AppProvider({ children }) {
         return "";
       }
       const id = crypto.randomUUID();
-      commitLedger({ ...ledgerRef.current, vendors: [...ledgerRef.current.vendors, { id, name: cleanName }] }, t("vendorSaved"));
+      commitLedger({ ...ledgerRef.current, vendors: [...ledgerRef.current.vendors, { id, name: cleanName, phone: "" }] }, t("vendorSaved"));
       return id;
     },
     [commitLedger, t, toast],
+  );
+
+  const setVendorPhone = useCallback(
+    (id, phone) => {
+      const nextPhone = cleanPhone(phone);
+      const current = ledgerRef.current.vendors.find((vendor) => vendor.id === id);
+      if (!current || (current.phone || "") === nextPhone) return;
+      commitLedger({
+        ...ledgerRef.current,
+        vendors: ledgerRef.current.vendors.map((vendor) => (vendor.id === id ? { ...vendor, phone: nextPhone } : vendor)),
+      });
+    },
+    [commitLedger],
   );
 
   const addVendorEntry = useCallback(
@@ -702,10 +716,23 @@ export function AppProvider({ children }) {
         return "";
       }
       const id = crypto.randomUUID();
-      commitBook({ ...bookRef.current, retailers: [...bookRef.current.retailers, { id, name: cleanName }] }, t("retailerSaved"));
+      commitBook({ ...bookRef.current, retailers: [...bookRef.current.retailers, { id, name: cleanName, phone: "" }] }, t("retailerSaved"));
       return id;
     },
     [commitBook, t, toast],
+  );
+
+  const setRetailerPhone = useCallback(
+    (id, phone) => {
+      const nextPhone = cleanPhone(phone);
+      const current = bookRef.current.retailers.find((retailer) => retailer.id === id);
+      if (!current || (current.phone || "") === nextPhone) return;
+      commitBook({
+        ...bookRef.current,
+        retailers: bookRef.current.retailers.map((retailer) => (retailer.id === id ? { ...retailer, phone: nextPhone } : retailer)),
+      });
+    },
+    [commitBook],
   );
 
   const saveRetailerDay = useCallback(
@@ -1206,9 +1233,11 @@ export function AppProvider({ children }) {
     restoreBackup,
     addVendor,
     addVendorEntry,
+    setVendorPhone,
     removeVendor,
     removeVendorEntry,
     addRetailer,
+    setRetailerPhone,
     saveRetailerDay,
     removeRetailerDay,
     removeRetailer,

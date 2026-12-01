@@ -1,10 +1,12 @@
+import { cleanPhone } from "../utils/format.js";
+
 export const DEFAULT_VENDORS = [
-  { id: "dharmesh-shree-ji-bakery", name: "Dharmesh Bhai Shree Ji Bakery" },
-  { id: "sandip-vegetables", name: "Sandip Bhai Vegetables" },
-  { id: "pravin-noodles", name: "Pravin Bhai Noodles and Raw Material" },
-  { id: "jagdamba-milk-paneer", name: "Jagdamba Bakery Milk and Paneer" },
-  { id: "rajesh-bhai-momos", name: "Rajesh Bhai Momos" },
-  { id: "pack-tamam-cutlery", name: "Pack Tamam Cutlery" },
+  { id: "dharmesh-shree-ji-bakery", name: "Dharmesh Bhai Shree Ji Bakery", phone: "+919429149998" },
+  { id: "sandip-vegetables", name: "Sandip Bhai Vegetables", phone: "+917984822281" },
+  { id: "pravin-noodles", name: "Pravin Bhai Noodles and Raw Material", phone: "+918450970882" },
+  { id: "jagdamba-milk-paneer", name: "Jagdamba Bakery Milk and Paneer", phone: "" },
+  { id: "rajesh-bhai-momos", name: "Rajesh Bhai Momos", phone: "" },
+  { id: "pack-tamam-cutlery", name: "Pack Tamam Cutlery", phone: "" },
 ];
 
 const DEFAULT_IDS = DEFAULT_VENDORS.map((vendor) => vendor.id);
@@ -24,7 +26,7 @@ export function cleanVendor(vendor) {
   if (!vendor || typeof vendor.id !== "string" || !vendor.id.trim()) return null;
   const name = String(vendor.name || "").trim().slice(0, 80);
   if (!name) return null;
-  return { id: vendor.id.trim().slice(0, 80), name };
+  return { id: vendor.id.trim().slice(0, 80), name, phone: cleanPhone(vendor.phone) };
 }
 
 export function cleanEntry(entry) {
@@ -58,7 +60,8 @@ export function mergeLedger(local, remote, removedVendorIds = [], removedEntryId
   for (const vendor of [...DEFAULT_VENDORS, ...(local?.vendors || []), ...(remote?.vendors || [])]) {
     const clean = cleanVendor(vendor);
     if (!clean || removedVendors.has(clean.id)) continue;
-    vendors.set(clean.id, clean);
+    const previous = vendors.get(clean.id);
+    vendors.set(clean.id, { ...clean, phone: clean.phone || previous?.phone || "" });
   }
   const entries = new Map();
   for (const entry of [...(local?.entries || []), ...(remote?.entries || [])]) {

@@ -10,6 +10,12 @@ test("the two retailers are always present", () => {
   );
 });
 
+test("retailer phones stay with the two shops", () => {
+  const book = mergeBooks({ retailers: [{ id: "pravin-bhai", name: "Pravin Bhai" }] }, {});
+  assert.equal(book.retailers.find((retailer) => retailer.id === "pravin-bhai").phone, "+918450970882");
+  assert.equal(book.retailers.find((retailer) => retailer.id === "manthan-prajapati").phone, "+918238700513");
+});
+
 test("a deleted retailer stays deleted", () => {
   const book = mergeBooks({}, {}, ["manthan-prajapati"], []);
   assert.equal(book.retailers.some((retailer) => retailer.id === "manthan-prajapati"), false);

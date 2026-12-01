@@ -17,6 +17,13 @@ test("the shop vendors are always present", () => {
   );
 });
 
+test("a vendor without a saved phone keeps the shop number", () => {
+  const ledger = mergeLedger({ vendors: [{ id: "pravin-noodles", name: "Pravin Bhai Noodles and Raw Material" }] }, {});
+  assert.equal(ledger.vendors.find((vendor) => vendor.id === "pravin-noodles").phone, "+918450970882");
+  assert.equal(ledger.vendors.find((vendor) => vendor.id === "dharmesh-shree-ji-bakery").phone, "+919429149998");
+  assert.equal(ledger.vendors.find((vendor) => vendor.id === "sandip-vegetables").phone, "+917984822281");
+});
+
 test("a deleted default vendor stays deleted", () => {
   const ledger = mergeLedger({}, {}, ["sandip-vegetables"], []);
   assert.equal(ledger.vendors.some((vendor) => vendor.id === "sandip-vegetables"), false);

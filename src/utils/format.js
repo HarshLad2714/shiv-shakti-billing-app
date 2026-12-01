@@ -123,6 +123,14 @@ export function billPlainText(bill, settings, language = "en") {
   return lines.filter(Boolean).join("\n");
 }
 
-export function whatsappUrl(text) {
-  return `https://wa.me/?text=${encodeURIComponent(text)}`;
+export function cleanPhone(value) {
+  const digits = String(value || "").replace(/\D/g, "").slice(0, 15);
+  if (digits.length < 10) return "";
+  return `+${digits}`;
+}
+
+export function whatsappUrl(text, phone = "") {
+  const digits = cleanPhone(phone).replace(/\D/g, "");
+  const base = digits ? `https://wa.me/${digits}` : "https://wa.me/";
+  return `${base}?text=${encodeURIComponent(text)}`;
 }

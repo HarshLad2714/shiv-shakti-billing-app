@@ -1,6 +1,8 @@
+import { cleanPhone } from "../utils/format.js";
+
 export const DEFAULT_RETAILERS = [
-  { id: "pravin-bhai", name: "Pravin Bhai" },
-  { id: "manthan-prajapati", name: "Manthan Prajapati" },
+  { id: "pravin-bhai", name: "Pravin Bhai", phone: "+918450970882" },
+  { id: "manthan-prajapati", name: "Manthan Prajapati", phone: "+918238700513" },
 ];
 
 const DEFAULT_IDS = DEFAULT_RETAILERS.map((retailer) => retailer.id);
@@ -26,7 +28,7 @@ export function cleanRetailer(retailer) {
   if (!retailer || typeof retailer.id !== "string" || !retailer.id.trim()) return null;
   const name = String(retailer.name || "").trim().slice(0, 80);
   if (!name) return null;
-  return { id: retailer.id.trim().slice(0, 80), name };
+  return { id: retailer.id.trim().slice(0, 80), name, phone: cleanPhone(retailer.phone) };
 }
 
 export function cleanLine(line) {
@@ -83,7 +85,8 @@ export function mergeBooks(local, remote, removedRetailerIds = [], removedDayIds
   for (const retailer of [...DEFAULT_RETAILERS, ...(local?.retailers || []), ...(remote?.retailers || [])]) {
     const clean = cleanRetailer(retailer);
     if (!clean || removedRetailers.has(clean.id)) continue;
-    retailers.set(clean.id, clean);
+    const previous = retailers.get(clean.id);
+    retailers.set(clean.id, { ...clean, phone: clean.phone || previous?.phone || "" });
   }
   const days = new Map();
   for (const day of [...(local?.days || []), ...(remote?.days || [])]) {

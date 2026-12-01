@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Modal from "../components/Modal";
 import PinGate from "../components/PinGate";
+import StatementLinks from "../components/StatementLinks";
 import { vendorTotals } from "../data/vendors";
 import { useApp } from "../store/AppContext";
-import { cn, inr, todayKey } from "../utils/format";
+import { cleanPhone, cn, inr, todayKey } from "../utils/format";
+import { vendorStatement } from "../utils/statements";
 
 export default function Vendors() {
   const { staffUnlocked } = useApp();
@@ -12,7 +14,7 @@ export default function Vendors() {
 }
 
 function VendorDesk() {
-  const { vendors, vendorEntries, addVendor, addVendorEntry, removeVendor, removeVendorEntry, lockStaff, t } = useApp();
+  const { vendors, vendorEntries, addVendor, addVendorEntry, removeVendor, removeVendorEntry, setVendorPhone, settings, lockStaff, t } = useApp();
   const [selectedId, setSelectedId] = useState(vendors[0]?.id || "");
   const [addingVendor, setAddingVendor] = useState(false);
   const [vendorName, setVendorName] = useState("");
@@ -31,6 +33,10 @@ function VendorDesk() {
     [vendorEntries, selected],
   );
   const selectedTotals = vendorTotals(rows);
+  const [phone, setPhone] = useState(selected?.phone || "");
+  useEffect(() => {
+    setPhone(selected?.phone || "");
+  }, [selected?.id, selected?.phone]);
 
   const saveVendor = (event) => {
     event.preventDefault();
@@ -112,6 +118,29 @@ function VendorDesk() {
             </div>
             <p className="mt-3 rounded-2xl bg-ink px-4 py-3 font-display text-3xl text-gold">{inr(selectedTotals.due)}</p>
             <p className="mt-1 text-sm font-semibold text-cocoa">{t("totalDue")}</p>
+            <label className="mt-3 block text-sm font-semibold">
+              {t("phone")}
+              <input
+                className="field mt-1"
+                inputMode="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                onBlur={() => setVendorPhone(selected.id, phone)}
+              />
+            </label>
+            <StatementLinks
+              phone={cleanPhone(phone) || selected.phone}
+              textFor={(range) =>
+                vendorStatement({
+                  shopName: settings.shopName,
+                  name: selected.name,
+                  from: range.from,
+                  to: range.to,
+                  entries: rows,
+                  language: settings.language,
+                })
+              }
+            />
 
             <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={saveEntry}>
               <label className="text-sm font-semibold sm:col-span-2">

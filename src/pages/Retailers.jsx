@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import Modal from "../components/Modal";
 import PinGate from "../components/PinGate";
+import StatementLinks from "../components/StatementLinks";
 import { retailerTotals } from "../data/retailers";
 import { useApp } from "../store/AppContext";
-import { cn, inr, todayKey } from "../utils/format";
+import { cleanPhone, cn, inr, todayKey } from "../utils/format";
+import { retailerStatement } from "../utils/statements";
 
 export default function Retailers() {
   const { staffUnlocked } = useApp();
@@ -12,7 +14,7 @@ export default function Retailers() {
 }
 
 function RetailerDesk() {
-  const { items, retailers, retailerDays, addRetailer, saveRetailerDay, removeRetailerDay, removeRetailer, lockStaff, t } = useApp();
+  const { items, retailers, retailerDays, addRetailer, saveRetailerDay, removeRetailerDay, removeRetailer, setRetailerPhone, settings, lockStaff, t } = useApp();
   const [selectedId, setSelectedId] = useState(retailers[0]?.id || "");
   const [date, setDate] = useState(todayKey);
   const [bill, setBill] = useState("");
@@ -29,6 +31,10 @@ function RetailerDesk() {
     [retailerDays, selected],
   );
   const todayBill = selectedDays.find((day) => day.date === todayKey())?.bill || 0;
+  const [phone, setPhone] = useState(selected?.phone || "");
+  useEffect(() => {
+    setPhone(selected?.phone || "");
+  }, [selected?.id, selected?.phone]);
 
   useEffect(() => {
     const day = retailerDays.find((entry) => entry.retailerId === selected?.id && entry.date === date);
@@ -117,6 +123,29 @@ function RetailerDesk() {
               </div>
               <button type="button" className="btn-danger" onClick={() => setPendingRetailer(selected)}>{t("removeRetailer")}</button>
             </div>
+            <label className="mt-3 block text-sm font-semibold">
+              {t("phone")}
+              <input
+                className="field mt-1"
+                inputMode="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                onBlur={() => setRetailerPhone(selected.id, phone)}
+              />
+            </label>
+            <StatementLinks
+              phone={cleanPhone(phone) || selected.phone}
+              textFor={(range) =>
+                retailerStatement({
+                  shopName: settings.shopName,
+                  name: selected.name,
+                  from: range.from,
+                  to: range.to,
+                  days: selectedDays,
+                  language: settings.language,
+                })
+              }
+            />
 
             <form className="mt-4 grid gap-3" onSubmit={saveDay}>
               <div className="grid gap-3 sm:grid-cols-2">
