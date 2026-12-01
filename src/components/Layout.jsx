@@ -8,6 +8,8 @@ const LINKS = [
   ["/", "billing"],
   ["/history", "history"],
   ["/reports", "reports"],
+  ["/vendors", "vendors"],
+  ["/retailers", "retailers"],
   ["/admin", "admin"],
 ];
 

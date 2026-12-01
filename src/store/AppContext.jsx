@@ -1,9 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ITEM_RENAMES, RETIRED_IDS, mergeCatalog, normalizeItem, uniqueId } from "../data/menu";
+import { STAFF_PIN } from "../data/access";
+import { combineBooks, normalizeBook, sameBook } from "../data/retailers";
+import { combineLedgers, normalizeLedger, sameLedger } from "../data/vendors";
 import { STRINGS } from "../i18n";
 import { computeTotals, lineAmount, roundQty } from "../utils/calc";
 import { billsNeedPush, fetchLiveBills, mergeBills, saveLiveBills } from "../utils/billSync";
 import { chooseSync, fetchLiveMenu, saveLiveMenu } from "../utils/menuSync";
+import { fetchLiveRetailers, saveLiveRetailers } from "../utils/retailerSync";
+import { fetchLiveVendors, saveLiveVendors } from "../utils/vendorSync";
 import { KEYS, load, save } from "../utils/storage";
 
 const AppContext = createContext(null);
@@ -12,8 +17,9 @@ export const DEFAULT_SETTINGS = {
   shopName: "Shiv Shakti Fast Food",
   tagline: "Taste That Connects",
   taglineGu: "સ્વાદ તો દિલને ભાવે... એ તો આપણું જ છે!",
-  address: "",
-  phone: "",
+  address: "Shop 9, Silicon Avenue, Chalthan, Behind Ajays Cafe and opposite I Love Chalthan, Chalthan Main Road, Chalthan",
+  phone: "88496 46772",
+  shopProfileSet: 2,
   gstEnabled: false,
   gstPercent: 5,
   roundOff: true,
@@ -37,7 +43,13 @@ export function newDraft(settings = DEFAULT_SETTINGS) {
 }
 
 function mergeSettings(saved) {
-  return { ...DEFAULT_SETTINGS, ...(saved || {}) };
+  const next = { ...DEFAULT_SETTINGS, ...(saved || {}) };
+  if ((Number(next.shopProfileSet) || 0) < 2) {
+    next.address = DEFAULT_SETTINGS.address;
+    next.phone = DEFAULT_SETTINGS.phone;
+    next.shopProfileSet = 2;
+  }
+  return next;
 }
 
 function sanitizeDraft(draft, settings) {
@@ -122,6 +134,8 @@ export function AppProvider({ children }) {
   const [removedIds, setRemovedIds] = useState(storedRemovedIds);
   const [items, setItems] = useState(() => mergeCatalog(load(KEYS.items, null), storedRemovedIds()));
   const [bills, setBills] = useState(() => load(KEYS.bills, []));
+  const [ledger, setLedger] = useState(() => normalizeLedger(load(KEYS.vendors, null)));
+  const [book, setBook] = useState(() => normalizeBook(load(KEYS.retailers, null)));
   const [settings, setSettings] = useState(() => mergeSettings(load(KEYS.settings, null)));
   const [openOrders] = useState(() => loadOpenOrders(mergeSettings(load(KEYS.settings, null))));
   const [orders, setOrders] = useState(openOrders.orders);
@@ -134,11 +148,18 @@ export function AppProvider({ children }) {
   });
   const [toasts, setToasts] = useState([]);
   const [adminUnlocked, setAdminUnlocked] = useState(() => sessionStorage.getItem("shivshakti.admin") === "1");
+  const [staffUnlocked, setStaffUnlocked] = useState(() => sessionStorage.getItem("shivshakti.staff") === "1");
   const [printBill, setPrintBill] = useState(null);
   const [printNonce, setPrintNonce] = useState(0);
   const [lastAddedId, setLastAddedId] = useState("");
   const menuUpdatedAtRef = useRef(Number(load(KEYS.menuUpdatedAt, 0)) || 0);
   const billsUpdatedAtRef = useRef(Number(load(KEYS.billsUpdatedAt, 0)) || 0);
+  const vendorsUpdatedAtRef = useRef(Number(load(KEYS.vendorsUpdatedAt, 0)) || 0);
+  const ledgerRef = useRef(ledger);
+  const vendorPublishingRef = useRef(false);
+  const retailersUpdatedAtRef = useRef(Number(load(KEYS.retailersUpdatedAt, 0)) || 0);
+  const bookRef = useRef(book);
+  const retailerPublishingRef = useRef(false);
   const itemsRef = useRef(items);
   const removedRef = useRef(removedIds);
   const billsRef = useRef(bills);
@@ -159,6 +180,12 @@ export function AppProvider({ children }) {
   useEffect(() => {
     billsRef.current = bills;
   }, [bills]);
+  useEffect(() => {
+    ledgerRef.current = ledger;
+  }, [ledger]);
+  useEffect(() => {
+    bookRef.current = book;
+  }, [book]);
 
   useEffect(() => {
     save(KEYS.items, items);
@@ -169,6 +196,12 @@ export function AppProvider({ children }) {
   useEffect(() => {
     save(KEYS.bills, bills);
   }, [bills]);
+  useEffect(() => {
+    save(KEYS.vendors, ledger);
+  }, [ledger]);
+  useEffect(() => {
+    save(KEYS.retailers, book);
+  }, [book]);
   useEffect(() => {
     save(KEYS.settings, settings);
   }, [settings]);
@@ -404,6 +437,333 @@ export function AppProvider({ children }) {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [applyBills, publishBills, rememberBillsUpdatedAt]);
+
+  const rememberVendorsUpdatedAt = useCallback((value) => {
+    const next = Number(value) || 0;
+    vendorsUpdatedAtRef.current = next;
+    save(KEYS.vendorsUpdatedAt, next);
+  }, []);
+
+  const applyLedger = useCallback(
+    (next, updatedAt) => {
+      const clean = normalizeLedger(next);
+      ledgerRef.current = clean;
+      setLedger(clean);
+      if (updatedAt != null) rememberVendorsUpdatedAt(updatedAt);
+    },
+    [rememberVendorsUpdatedAt],
+  );
+
+  const publishVendors = useCallback(
+    async (nextLedger, { quiet } = {}) => {
+      if (vendorPublishingRef.current) return false;
+      vendorPublishingRef.current = true;
+      try {
+        let pending = normalizeLedger(nextLedger);
+        let base = vendorsUpdatedAtRef.current;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const result = await saveLiveVendors({
+            ledger: pending,
+            pin: settingsRef.current.pin,
+            baseUpdatedAt: base,
+          });
+          if (result.denied) {
+            if (!quiet) toast(t("livePin"), "err");
+            return false;
+          }
+          if (result.conflict) {
+            pending = combineLedgers(ledgerRef.current, result.ledger);
+            base = Number(result.ledger?.updatedAt) || 0;
+            applyLedger(pending, base);
+            continue;
+          }
+          applyLedger(combineLedgers(ledgerRef.current, result.ledger || pending), result.ledger?.updatedAt);
+          return true;
+        }
+        throw new Error("vendors");
+      } catch {
+        if (!quiet) toast(t("liveOffline"), "err");
+        return false;
+      } finally {
+        vendorPublishingRef.current = false;
+      }
+    },
+    [applyLedger, t, toast],
+  );
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      if (vendorPublishingRef.current) return;
+      try {
+        const server = await fetchLiveVendors();
+        if (stop || vendorPublishingRef.current || !Array.isArray(server?.vendors)) return;
+        const merged = combineLedgers(ledgerRef.current, server);
+        const serverAt = Number(server.updatedAt) || 0;
+        if (!sameLedger(ledgerRef.current, merged)) applyLedger(merged, serverAt);
+        else rememberVendorsUpdatedAt(serverAt);
+        if (!sameLedger(merged, server)) await publishVendors(merged, { quiet: true });
+      } catch {
+        // The ledger stays on this device until the live site can be reached.
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 15000);
+    const onFocus = () => tick();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [applyLedger, publishVendors, rememberVendorsUpdatedAt]);
+
+  const commitLedger = useCallback(
+    (next, message) => {
+      const clean = normalizeLedger(next);
+      ledgerRef.current = clean;
+      setLedger(clean);
+      publishVendors(clean);
+      if (message) toast(message);
+      return clean;
+    },
+    [publishVendors, toast],
+  );
+
+  const addVendor = useCallback(
+    (name) => {
+      const cleanName = String(name || "").trim();
+      if (!cleanName) {
+        toast(t("required"), "err");
+        return "";
+      }
+      const id = crypto.randomUUID();
+      commitLedger({ ...ledgerRef.current, vendors: [...ledgerRef.current.vendors, { id, name: cleanName }] }, t("vendorSaved"));
+      return id;
+    },
+    [commitLedger, t, toast],
+  );
+
+  const addVendorEntry = useCallback(
+    (entry) => {
+      const bill = Number(entry?.bill);
+      const paid = entry?.paid === "" || entry?.paid == null ? 0 : Number(entry.paid);
+      if (!entry?.vendorId || !Number.isFinite(bill) || bill < 0 || !Number.isFinite(paid) || paid < 0 || (bill === 0 && paid === 0)) {
+        toast(t("required"), "err");
+        return false;
+      }
+      commitLedger(
+        {
+          ...ledgerRef.current,
+          entries: [
+            ...ledgerRef.current.entries,
+            { id: crypto.randomUUID(), vendorId: entry.vendorId, date: entry.date, note: entry.note, bill, paid },
+          ],
+        },
+        t("purchaseSaved"),
+      );
+      return true;
+    },
+    [commitLedger, t, toast],
+  );
+
+  const removeVendor = useCallback(
+    (id) => {
+      const entryIds = ledgerRef.current.entries.filter((entry) => entry.vendorId === id).map((entry) => entry.id);
+      commitLedger({
+        ...ledgerRef.current,
+        vendors: ledgerRef.current.vendors.filter((vendor) => vendor.id !== id),
+        entries: ledgerRef.current.entries.filter((entry) => entry.vendorId !== id),
+        removedVendorIds: [...ledgerRef.current.removedVendorIds, id],
+        removedEntryIds: [...ledgerRef.current.removedEntryIds, ...entryIds],
+      });
+    },
+    [commitLedger],
+  );
+
+  const removeVendorEntry = useCallback(
+    (id) => {
+      commitLedger({
+        ...ledgerRef.current,
+        entries: ledgerRef.current.entries.filter((entry) => entry.id !== id),
+        removedEntryIds: [...ledgerRef.current.removedEntryIds, id],
+      });
+    },
+    [commitLedger],
+  );
+
+  const rememberRetailersUpdatedAt = useCallback((value) => {
+    const next = Number(value) || 0;
+    retailersUpdatedAtRef.current = next;
+    save(KEYS.retailersUpdatedAt, next);
+  }, []);
+
+  const applyBook = useCallback(
+    (next, updatedAt) => {
+      const clean = normalizeBook(next);
+      bookRef.current = clean;
+      setBook(clean);
+      if (updatedAt != null) rememberRetailersUpdatedAt(updatedAt);
+    },
+    [rememberRetailersUpdatedAt],
+  );
+
+  const publishRetailers = useCallback(
+    async (nextBook, { quiet } = {}) => {
+      if (retailerPublishingRef.current) return false;
+      retailerPublishingRef.current = true;
+      try {
+        let pending = normalizeBook(nextBook);
+        let base = retailersUpdatedAtRef.current;
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          const result = await saveLiveRetailers({
+            book: pending,
+            pin: settingsRef.current.pin,
+            baseUpdatedAt: base,
+          });
+          if (result.denied) {
+            if (!quiet) toast(t("livePin"), "err");
+            return false;
+          }
+          if (result.conflict) {
+            pending = combineBooks(bookRef.current, result.book);
+            base = Number(result.book?.updatedAt) || 0;
+            applyBook(pending, base);
+            continue;
+          }
+          applyBook(combineBooks(bookRef.current, result.book || pending), result.book?.updatedAt);
+          return true;
+        }
+        throw new Error("retailers");
+      } catch {
+        if (!quiet) toast(t("liveOffline"), "err");
+        return false;
+      } finally {
+        retailerPublishingRef.current = false;
+      }
+    },
+    [applyBook, t, toast],
+  );
+
+  useEffect(() => {
+    let stop = false;
+    const tick = async () => {
+      if (retailerPublishingRef.current) return;
+      try {
+        const server = await fetchLiveRetailers();
+        if (stop || retailerPublishingRef.current || !Array.isArray(server?.retailers)) return;
+        const merged = combineBooks(bookRef.current, server);
+        const serverAt = Number(server.updatedAt) || 0;
+        if (!sameBook(bookRef.current, merged)) applyBook(merged, serverAt);
+        else rememberRetailersUpdatedAt(serverAt);
+        if (!sameBook(merged, server)) await publishRetailers(merged, { quiet: true });
+      } catch {
+        // The retailer book stays on this device until the live site can be reached.
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 15000);
+    const onFocus = () => tick();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stop = true;
+      clearInterval(timer);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [applyBook, publishRetailers, rememberRetailersUpdatedAt]);
+
+  const commitBook = useCallback(
+    (next, message) => {
+      const clean = normalizeBook(next);
+      bookRef.current = clean;
+      setBook(clean);
+      publishRetailers(clean);
+      if (message) toast(message);
+      return clean;
+    },
+    [publishRetailers, toast],
+  );
+
+  const addRetailer = useCallback(
+    (name) => {
+      const cleanName = String(name || "").trim();
+      if (!cleanName) {
+        toast(t("required"), "err");
+        return "";
+      }
+      const id = crypto.randomUUID();
+      commitBook({ ...bookRef.current, retailers: [...bookRef.current.retailers, { id, name: cleanName }] }, t("retailerSaved"));
+      return id;
+    },
+    [commitBook, t, toast],
+  );
+
+  const saveRetailerDay = useCallback(
+    (day) => {
+      const bill = Number(day?.bill);
+      const lines = Array.isArray(day?.lines) ? day.lines : [];
+      const hasQty = lines.some((line) => Number(line.pcs) > 0 || Number(line.kg) > 0);
+      if (!day?.retailerId || !/^\d{4}-\d{2}-\d{2}$/.test(day.date || "") || !Number.isFinite(bill) || bill < 0 || !hasQty) {
+        toast(t("required"), "err");
+        return false;
+      }
+      const existing = bookRef.current.days.find((entry) => entry.retailerId === day.retailerId && entry.date === day.date);
+      const nextDay = {
+        id: existing?.id || crypto.randomUUID(),
+        retailerId: day.retailerId,
+        date: day.date,
+        bill,
+        lines: lines.map((line) => ({
+          id: line.id || crypto.randomUUID(),
+          itemId: line.itemId || "",
+          name: line.name,
+          pcs: line.pcs,
+          kg: line.kg,
+        })),
+      };
+      const days = existing
+        ? bookRef.current.days.map((entry) => (entry.id === existing.id ? nextDay : entry))
+        : [...bookRef.current.days, nextDay];
+      commitBook({ ...bookRef.current, days }, t("daySaved"));
+      return true;
+    },
+    [commitBook, t, toast],
+  );
+
+  const removeRetailerDay = useCallback(
+    (id) => {
+      commitBook({
+        ...bookRef.current,
+        days: bookRef.current.days.filter((day) => day.id !== id),
+        removedDayIds: [...bookRef.current.removedDayIds, id],
+      });
+    },
+    [commitBook],
+  );
+
+  const removeRetailer = useCallback(
+    (id) => {
+      const dayIds = bookRef.current.days.filter((day) => day.retailerId === id).map((day) => day.id);
+      commitBook({
+        ...bookRef.current,
+        retailers: bookRef.current.retailers.filter((retailer) => retailer.id !== id),
+        days: bookRef.current.days.filter((day) => day.retailerId !== id),
+        removedRetailerIds: [...bookRef.current.removedRetailerIds, id],
+        removedDayIds: [...bookRef.current.removedDayIds, ...dayIds],
+      });
+    },
+    [commitBook],
+  );
 
   const dismissToast = useCallback((id) => {
     setToasts((list) => list.filter((item) => item.id !== id));
@@ -726,10 +1086,32 @@ export function AppProvider({ children }) {
       setActiveOrderId(restored.id);
       setOrderSeq(1);
       setDraft(restored.draft);
+      if (Array.isArray(data.vendors) || Array.isArray(data.vendorEntries)) {
+        const nextLedger = normalizeLedger({
+          vendors: data.vendors,
+          entries: data.vendorEntries,
+          removedVendorIds: data.removedVendorIds,
+          removedEntryIds: data.removedEntryIds,
+        });
+        ledgerRef.current = nextLedger;
+        setLedger(nextLedger);
+        queueMicrotask(() => publishVendors(nextLedger));
+      }
+      if (Array.isArray(data.retailers) || Array.isArray(data.retailerDays)) {
+        const nextBook = normalizeBook({
+          retailers: data.retailers,
+          days: data.retailerDays,
+          removedRetailerIds: data.removedRetailerIds,
+          removedDayIds: data.removedDayIds,
+        });
+        bookRef.current = nextBook;
+        setBook(nextBook);
+        queueMicrotask(() => publishRetailers(nextBook));
+      }
       toast(t("restored"));
       return true;
     },
-    [publishBills, publishMenu, removedIds, t, toast],
+    [publishBills, publishMenu, publishRetailers, publishVendors, removedIds, t, toast],
   );
 
   const unlockAdmin = useCallback((pin) => {
@@ -742,6 +1124,18 @@ export function AppProvider({ children }) {
   const lockAdmin = useCallback(() => {
     sessionStorage.removeItem("shivshakti.admin");
     setAdminUnlocked(false);
+  }, []);
+
+  const unlockStaff = useCallback((pin) => {
+    if (pin !== STAFF_PIN) return false;
+    sessionStorage.setItem("shivshakti.staff", "1");
+    setStaffUnlocked(true);
+    return true;
+  }, []);
+
+  const lockStaff = useCallback(() => {
+    sessionStorage.removeItem("shivshakti.staff");
+    setStaffUnlocked(false);
   }, []);
 
   const changePin = useCallback(
@@ -771,6 +1165,14 @@ export function AppProvider({ children }) {
   const value = {
     items,
     bills,
+    vendors: ledger.vendors,
+    vendorEntries: ledger.entries,
+    removedVendorIds: ledger.removedVendorIds,
+    removedEntryIds: ledger.removedEntryIds,
+    retailers: book.retailers,
+    retailerDays: book.days,
+    removedRetailerIds: book.removedRetailerIds,
+    removedDayIds: book.removedDayIds,
     settings,
     draft,
     orders,
@@ -779,6 +1181,7 @@ export function AppProvider({ children }) {
     nextBillNo,
     toasts,
     adminUnlocked,
+    staffUnlocked,
     printBill,
     printNonce,
     lastAddedId,
@@ -801,8 +1204,18 @@ export function AppProvider({ children }) {
     deleteItem,
     resetMenu,
     restoreBackup,
+    addVendor,
+    addVendorEntry,
+    removeVendor,
+    removeVendorEntry,
+    addRetailer,
+    saveRetailerDay,
+    removeRetailerDay,
+    removeRetailer,
     unlockAdmin,
     lockAdmin,
+    unlockStaff,
+    lockStaff,
     changePin,
   };
 

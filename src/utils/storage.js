@@ -8,6 +8,10 @@ export const KEYS = {
   removed: "shivshakti.v1.removed",
   menuUpdatedAt: "shivshakti.v1.menuUpdatedAt",
   billsUpdatedAt: "shivshakti.v1.billsUpdatedAt",
+  vendors: "shivshakti.v1.vendors",
+  vendorsUpdatedAt: "shivshakti.v1.vendorsUpdatedAt",
+  retailers: "shivshakti.v1.retailers",
+  retailersUpdatedAt: "shivshakti.v1.retailersUpdatedAt",
 };
 
 export function load(key, fallback) {

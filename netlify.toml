@@ -18,6 +18,18 @@
   force = true
 
 [[redirects]]
+  from = "/api/vendors"
+  to = "/.netlify/functions/vendors"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/retailers"
+  to = "/.netlify/functions/retailers"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200

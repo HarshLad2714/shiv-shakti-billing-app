@@ -7,6 +7,8 @@ import Admin from "./pages/Admin";
 import Billing from "./pages/Billing";
 import History from "./pages/History";
 import Reports from "./pages/Reports";
+import Retailers from "./pages/Retailers";
+import Vendors from "./pages/Vendors";
 import { AppProvider, useApp } from "./store/AppContext";
 
 export default function App() {
@@ -19,6 +21,8 @@ export default function App() {
               <Route path="/" element={<Billing />} />
               <Route path="/history" element={<History />} />
               <Route path="/reports" element={<Reports />} />
+              <Route path="/vendors" element={<Vendors />} />
+              <Route path="/retailers" element={<Retailers />} />
               <Route path="/admin" element={<Admin />} />
             </Route>
           </Routes>
